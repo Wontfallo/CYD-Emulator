@@ -22,15 +22,56 @@ git -C "$SOURCE" checkout --detach FETCH_HEAD
 
 case "$(uname -s)" in
     Darwin)
-        cp "$SOURCE/build/libqemu-xtensa.dylib" "$QEMU_DEST/libqemu-xtensa.dylib"
+        OUTPUT="$SOURCE/build/libqemu-xtensa.dylib"
+        OUTPUT_KIND="dylib"
         ;;
     Linux)
-        cp "$SOURCE/build/libqemu-xtensa.so" "$QEMU_DEST/libqemu-xtensa.so"
+        OUTPUT="$SOURCE/build/libqemu-xtensa.so"
+        OUTPUT_KIND="so"
         ;;
     *)
         echo "QEMU source supports only Linux and macOS in this script." >&2
         exit 1
         ;;
 esac
+
+if [ ! -f "$OUTPUT" ]; then
+    python3 - "$SOURCE/build" "$OUTPUT_KIND" "$OUTPUT" <<'PY'
+import pathlib
+import shlex
+import subprocess
+import sys
+
+build_dir = pathlib.Path(sys.argv[1])
+kind = sys.argv[2]
+output = pathlib.Path(sys.argv[3])
+rsp = (build_dir / "qemu-system-xtensa_.rsp").read_text()
+lines = (
+    line.split("] ", 1)[-1]
+    for line in rsp.splitlines()
+    if " -o qemu-system-xtensa-" in line
+)
+link_line = next(
+    (line for line in lines if "system_main.c.o" in line),
+    None,
+)
+if link_line is None:
+    raise SystemExit("Could not find the QEMU Xtensa link command")
+
+arguments = [
+    argument
+    for argument in shlex.split(link_line)
+    if not argument.endswith("system_main.c.o")
+]
+output_index = arguments.index("-o")
+if kind == "dylib":
+    arguments[output_index : output_index + 2] = ["-dynamiclib", "-o", str(output)]
+else:
+    arguments[output_index : output_index + 2] = ["-shared", "-o", str(output)]
+subprocess.run(arguments, cwd=build_dir, check=True)
+PY
+fi
+
+cp "$OUTPUT" "$QEMU_DEST/$(basename "$OUTPUT")"
 
 echo "Installed native libqemu-xtensa in $QEMU_DEST"

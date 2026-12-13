@@ -18,10 +18,19 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT.parent / "firmware_dist" / "HYDRO-DECK_E32R28T_ILI9341_firmware.bin"
+if os.name == "nt":
+    QEMU_LIBRARY = ROOT / "vendor" / "qemu" / "libqemu-xtensa.dll"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.dll"
+elif sys.platform == "darwin":
+    QEMU_LIBRARY = ROOT / "vendor" / "qemu" / "libqemu-xtensa.dylib"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.dylib"
+else:
+    QEMU_LIBRARY = ROOT / "vendor" / "qemu" / "libqemu-xtensa.so"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.so"
 
 pytestmark = pytest.mark.skipif(
-    not APP.exists() or not (ROOT / "vendor" / "qemu" / "libqemu-xtensa.dll").exists() or not (ROOT / "core" / "cyd_core.dll").exists(),
-    reason="needs firmware_dist, vendor/qemu and a built core/cyd_core.dll",
+    not APP.exists() or not QEMU_LIBRARY.exists() or not CORE_LIBRARY.exists(),
+    reason="needs firmware_dist, libqemu-xtensa and a built CYD core",
 )
 
 

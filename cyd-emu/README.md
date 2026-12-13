@@ -16,7 +16,18 @@ cydemu tap 96 224                 # touch the screen (screen pixels)
 cydemu serial                     # what the firmware printed
 ```
 
-Windows 10/11, 64-bit only (the emulator core is a Windows DLL).
+Windows 10/11, 64-bit is the portable release. Linux and macOS can build and run
+from source: install a C compiler, Python 3.10+, and QEMU's native build
+dependencies, then run:
+
+```
+cyd-emu/core/build.sh
+cyd-emu/tools/build-qemu-posix.sh
+cyd-emu/cydemu.sh flash firmware.bin
+```
+
+The QEMU helper builds PICSimLab's ESP32 fork as `libqemu-xtensa.so` on Linux or
+`libqemu-xtensa.dylib` on macOS. It intentionally uses an immutable source revision.
 
 ## Install
 

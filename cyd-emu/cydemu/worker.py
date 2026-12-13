@@ -28,7 +28,11 @@ def main() -> None:
     ap.add_argument("--qemu-arg", action="append", default=[])
     a = ap.parse_args()
 
-    conn = Client(a.address, authkey=bytes.fromhex(os.environ["CYDEMU_AUTHKEY"]))
+    conn = Client(
+        a.address,
+        family=os.environ.get("CYDEMU_IPC_FAMILY", "AF_PIPE"),
+        authkey=bytes.fromhex(os.environ["CYDEMU_AUTHKEY"]),
+    )
     try:
         shift = None if a.icount in ("none", "off", "") else int(a.icount)
         m = Machine(get_board(a.board), Path(a.flash), Path(a.efuse), icount_shift=shift,

@@ -97,9 +97,14 @@ class Emulator:
             self._reap()
             if not self.chip.exists() or self.chip.describe()["blank"]:
                 raise ApiError("the flash chip is empty: flash a firmware first (cydemu flash <file.bin>)", 409)
-            address = rf"\\.\pipe\cydemu-{os.getpid()}-{secrets.token_hex(4)}"
+            if os.name == "nt":
+                address = rf"\\.\pipe\cydemu-{os.getpid()}-{secrets.token_hex(4)}"
+                family = "AF_PIPE"
+            else:
+                address = str(self.state_dir / f"worker-{os.getpid()}-{secrets.token_hex(4)}.sock")
+                family = "AF_UNIX"
             authkey = secrets.token_bytes(16)
-            self.listener = Listener(address, family="AF_PIPE", authkey=authkey)
+            self.listener = Listener(address, family=family, authkey=authkey)
             log = open(self.state_dir / "worker.log", "ab")
             log.write(f"\n==== power on {time.strftime('%Y-%m-%d %H:%M:%S')} ====\n".encode())
             log.flush()
@@ -108,7 +113,7 @@ class Emulator:
                    "--icount", str(self.cfg.get("icount", "3"))]
             if self.cfg.get("wifi"):
                 cmd.append("--wifi")
-            env = dict(os.environ, CYDEMU_AUTHKEY=authkey.hex())
+            env = dict(os.environ, CYDEMU_AUTHKEY=authkey.hex(), CYDEMU_IPC_FAMILY=family)
             self.proc = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdin=subprocess.DEVNULL, stdout=log,
                                          stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             log.close()

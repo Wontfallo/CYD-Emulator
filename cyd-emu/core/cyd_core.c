@@ -11,13 +11,39 @@
  *
  * Nothing here knows about any particular firmware.
  */
-#include <windows.h>
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <windows.h>
 #define API __declspec(dllexport)
+#else
+#include <dlfcn.h>
+#include <pthread.h>
+#include <time.h>
+
+#define API __attribute__((visibility("default")))
+#define LONG int32_t
+#define LONG64 int64_t
+#define SRWLOCK pthread_mutex_t
+#define SRWLOCK_INIT PTHREAD_MUTEX_INITIALIZER
+#define AcquireSRWLockExclusive(lock) pthread_mutex_lock(lock)
+#define ReleaseSRWLockExclusive(lock) pthread_mutex_unlock(lock)
+#define InterlockedIncrement(value) __atomic_add_fetch((value), 1, __ATOMIC_SEQ_CST)
+#define InterlockedDecrement(value) __atomic_sub_fetch((value), 1, __ATOMIC_SEQ_CST)
+#define InterlockedIncrement64(value) __atomic_add_fetch((value), 1, __ATOMIC_SEQ_CST)
+#define InterlockedExchange(value, replacement) \
+    __atomic_exchange_n((value), (replacement), __ATOMIC_SEQ_CST)
+
+static uint64_t monotonic_milliseconds(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000u + (uint64_t)now.tv_nsec / 1000000u;
+}
+#endif
 
 /* ------------------------------------------------------------------ config */
 
@@ -228,7 +254,11 @@ static inline void tft_map(uint8_t madctl, int x, int y, int *c, int *r)
 static void tft_touch_draw(void)
 {
     InterlockedIncrement64(&g_draw_seq);
+#ifdef _WIN32
     g_last_draw_tick = (LONG64)GetTickCount64();
+#else
+    g_last_draw_tick = (LONG64)monotonic_milliseconds();
+#endif
     g_last_draw_virt_ns = g_virt_ns;
 }
 
@@ -676,7 +706,19 @@ static const short g_pinmap[NGPIO + 1] = {
 static callbacks_t g_callbacks;
 static uint8_t g_in_default[NGPIO];
 
-static DWORD WINAPI qemu_thread(LPVOID p)
+static
+#ifdef _WIN32
+DWORD WINAPI
+#else
+void *
+#endif
+qemu_thread(
+#ifdef _WIN32
+    LPVOID p
+#else
+    void *p
+#endif
+)
 {
     start_args_t *a = (start_args_t *)p;
     q_qemu_init(a->argc, a->argv, NULL);
@@ -696,17 +738,30 @@ static DWORD WINAPI qemu_thread(LPVOID p)
     InterlockedExchange(&g_started, 1);
     q_qemu_main_loop();
     InterlockedExchange(&g_exited, 1);
-    return 0;
+    return
+#ifdef _WIN32
+        0
+#else
+        NULL
+#endif
+    ;
 }
 
+#ifdef _WIN32
 #define QSYM(var, name) do { *(void **)&(var) = (void *)GetProcAddress(hq, name); \
     if (!(var)) { snprintf(g_error, sizeof g_error, "QEMU symbol missing: %s", name); return -2; } } while (0)
+#else
+#define QSYM(var, name) do { *(void **)&(var) = dlsym(RTLD_DEFAULT, name); \
+    if (!(var)) { snprintf(g_error, sizeof g_error, "QEMU symbol missing: %s", name); return -2; } } while (0)
+#endif
 
 API int cyd_start(const cyd_config_t *cfg, const uint8_t *input_defaults, int argc, char **argv)
 {
     static start_args_t args;
+#ifdef _WIN32
     HMODULE hq = GetModuleHandleA("libqemu-xtensa.dll");
     if (!hq) { snprintf(g_error, sizeof g_error, "libqemu-xtensa.dll is not loaded"); return -1; }
+#endif
     if (g_started) { snprintf(g_error, sizeof g_error, "already started"); return -3; }
 
     QSYM(q_qemu_init, "qemu_init");
@@ -749,9 +804,23 @@ API int cyd_start(const cyd_config_t *cfg, const uint8_t *input_defaults, int ar
 
     args.argc = argc;
     args.argv = argv;
+    #ifdef _WIN32
     HANDLE h = CreateThread(NULL, 64 * 1024 * 1024, qemu_thread, &args, 0, NULL);
     if (!h) { snprintf(g_error, sizeof g_error, "CreateThread failed"); return -5; }
     CloseHandle(h);
+    #else
+    pthread_t thread;
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes, 64 * 1024 * 1024);
+    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+    int thread_result = pthread_create(&thread, &attributes, qemu_thread, &args);
+    pthread_attr_destroy(&attributes);
+    if (thread_result) {
+        snprintf(g_error, sizeof g_error, "pthread_create failed: %d", thread_result);
+        return -5;
+    }
+    #endif
     return 0;
 }
 
@@ -915,7 +984,11 @@ API void cyd_get_state(cyd_state_t *s)
     s->virt_ns = g_virt_ns;
     s->ticks = g_ticks;
     s->pixels = g_pixels; s->draw_seq = g_draw_seq; s->tft_cmds = g_tft_cmds; s->tft_bytes = g_tft_bytes;
+    #ifdef _WIN32
     s->last_draw_wall_ms = g_last_draw_tick ? (int64_t)GetTickCount64() - g_last_draw_tick : -1;
+    #else
+    s->last_draw_wall_ms = g_last_draw_tick ? (int64_t)monotonic_milliseconds() - g_last_draw_tick : -1;
+    #endif
     s->last_draw_virt_ns = g_last_draw_virt_ns;
     s->spi_bytes[0] = g_spi_bytes[0]; s->spi_bytes[1] = g_spi_bytes[1]; s->spi_unrouted = g_spi_unrouted;
     for (int i = 0; i < 3; i++) { s->uart_tx_total[i] = (int64_t)g_tx_total[i]; s->uart_tx_dropped[i] = (int64_t)g_tx_dropped[i]; }

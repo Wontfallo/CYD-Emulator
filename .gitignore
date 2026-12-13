@@ -24,3 +24,10 @@ stepgate-extension/
 
 # flash backups of real hardware
 backups/
+
+# native build output
+cyd-emu/build/
+cyd-emu/core/*.dylib
+cyd-emu/core/*.so
+cyd-emu/vendor/qemu/libqemu-xtensa.dylib
+cyd-emu/vendor/qemu/libqemu-xtensa.so

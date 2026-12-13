@@ -7,12 +7,21 @@ from __future__ import annotations
 
 import ctypes as C
 import os
+import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 QEMU_DIR = ROOT / "vendor" / "qemu"
-CORE_DLL = ROOT / "core" / "cyd_core.dll"
+if os.name == "nt":
+    QEMU_LIBRARY = QEMU_DIR / "libqemu-xtensa.dll"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.dll"
+elif sys.platform == "darwin":
+    QEMU_LIBRARY = QEMU_DIR / "libqemu-xtensa.dylib"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.dylib"
+else:
+    QEMU_LIBRARY = QEMU_DIR / "libqemu-xtensa.so"
+    CORE_LIBRARY = ROOT / "core" / "cyd_core.so"
 
 NGPIO = 40
 EV_TOUCH, EV_PIN, EV_ADC, EV_RESET = 1, 2, 3, 4
@@ -67,9 +76,11 @@ class Machine:
         self.board = board
         self.pins = board["pins"]
         self.panel = board["panel"]
-        os.add_dll_directory(str(QEMU_DIR))
-        self._qemu = C.CDLL(str(QEMU_DIR / "libqemu-xtensa.dll"))
-        self._core = C.CDLL(str(CORE_DLL))
+        if os.name == "nt":
+            os.add_dll_directory(str(QEMU_DIR))
+        mode = os.RTLD_GLOBAL if hasattr(os, "RTLD_GLOBAL") else 0
+        self._qemu = C.CDLL(str(QEMU_LIBRARY), mode=mode)
+        self._core = C.CDLL(str(CORE_LIBRARY), mode=mode)
         c = self._core
         c.cyd_error.restype = C.c_char_p
         c.cyd_virtual_ns.restype = C.c_int64
@@ -80,7 +91,10 @@ class Machine:
         c.cyd_uart_read.argtypes = [C.c_int, C.c_char_p, C.c_int]
         c.cyd_uart_write.argtypes = [C.c_char_p, C.c_int]
         if c.cyd_state_size() != C.sizeof(State) or c.cyd_config_size() != C.sizeof(Config):
-            raise RuntimeError("cyd_core.dll does not match machine.py (rebuild with core\\build.bat)")
+            raise RuntimeError(
+                f"{CORE_LIBRARY.name} does not match machine.py "
+                "(rebuild with core\\build.bat or core/build.sh)"
+            )
 
         self._rgb = C.create_string_buffer(320 * 480 * 3)
         self._uart_buf = C.create_string_buffer(1 << 16)

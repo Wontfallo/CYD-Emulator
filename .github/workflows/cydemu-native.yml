@@ -29,7 +29,8 @@ jobs:
           else
             brew install meson ninja pkgconf libgcrypt glib pixman
           fi
-          python3 -m pip install pytest
+          python3 -m venv "$RUNNER_TEMP/cydemu-venv"
+          "$RUNNER_TEMP/cydemu-venv/bin/pip" install pytest
 
       - name: Build CYD bridge
         run: cyd-emu/core/build.sh
@@ -38,4 +39,4 @@ jobs:
         run: cyd-emu/tools/build-qemu-posix.sh
 
       - name: Run emulator tests
-        run: python3 -m pytest cyd-emu/tests
+        run: $RUNNER_TEMP/cydemu-venv/bin/python -m pytest cyd-emu/tests

@@ -7,6 +7,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -101,7 +102,10 @@ class Emulator:
                 address = rf"\\.\pipe\cydemu-{os.getpid()}-{secrets.token_hex(4)}"
                 family = "AF_PIPE"
             else:
-                address = str(self.state_dir / f"worker-{os.getpid()}-{secrets.token_hex(4)}.sock")
+                address = str(
+                    Path(tempfile.gettempdir())
+                    / f"cydemu-{os.getpid()}-{secrets.token_hex(4)}.sock"
+                )
                 family = "AF_UNIX"
             authkey = secrets.token_bytes(16)
             self.listener = Listener(address, family=family, authkey=authkey)

@@ -1,0 +1,40 @@
+name: Native CYD emulator
+
+on:
+  pull_request:
+  push:
+    paths:
+      - ".github/workflows/cydemu-native.yml"
+      - "cyd-emu/**"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          if [[ "${RUNNER_OS}" == "Linux" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y meson ninja-build pkg-config \
+              libgcrypt20-dev libglib2.0-dev libpixman-1-dev libslirp-dev
+          else
+            brew install meson ninja pkgconf libgcrypt glib pixman
+          fi
+          python3 -m pip install pytest
+
+      - name: Build CYD bridge
+        run: cyd-emu/core/build.sh
+
+      - name: Build ESP32 QEMU
+        run: cyd-emu/tools/build-qemu-posix.sh
+
+      - name: Run emulator tests
+        run: python3 -m pytest cyd-emu/tests

@@ -30,7 +30,7 @@ def main() -> None:
 
     conn = Client(
         a.address,
-        family=os.environ.get("CYDEMU_IPC_FAMILY", "AF_PIPE"),
+        family=os.environ.get("CYDEMU_IPC_FAMILY", "AF_PIPE" if os.name == "nt" else "AF_UNIX"),
         authkey=bytes.fromhex(os.environ["CYDEMU_AUTHKEY"]),
     )
     try:
